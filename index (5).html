@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>顔認証 機密ボックス</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+1p:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 社内の業務ツール。落ち着いていて、状態がひと目でわかる
+   IDEA: 金庫室。扉（顔認証）を通った人だけが中の箱を開け閉めできる
+   PICTURE: 大きなドロップ枠（金庫の口）と、上部の接続状態バー
+   COLOUR: 白地、空色 #2a9df4、濃紺の文字、接続中は緑、警告は赤
+   LAYOUT: 状態バー→タブ→1カラム。認証・警告・閲覧は中央のダイアログ */
+:root{--bg:#f6f9fc;--card:#fff;--ink:#11263c;--sub:#5b6b7c;--pri:#2a9df4;--ok:#16a34a;--ng:#dc2626;--line:#dbe4ee;--warn:#f59e0b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "M PLUS 1p",system-ui,sans-serif}
+header{background:var(--pri);color:#fff;padding:18px max(5vw,16px)}
+header h1{margin:0;font-size:clamp(22px,3.6vw,32px);line-height:1.15}
+header p{margin:4px 0 0;opacity:.92;font-size:15px}
+.status{display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:12px max(5vw,16px);background:#11263c;color:#fff}
+.status b{font-size:17px}.status .pill{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:700;margin-right:8px}
+.pill.lock{background:#475569}.pill.on{background:var(--ok)}
+#countdown{font-variant-numeric:tabular-nums;font-weight:700}
+nav{display:flex;gap:4px;padding:0 max(5vw,16px);background:#fff;border-bottom:1px solid var(--line);flex-wrap:wrap}
+nav button{border:0;background:none;padding:14px 14px;font:inherit;font-weight:700;color:var(--sub);border-bottom:3px solid transparent;cursor:pointer;min-height:48px}
+nav button.on{color:var(--pri);border-color:var(--pri)}
+main{max-width:1100px;margin:0 auto;padding:22px max(4vw,16px) 60px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px;margin-bottom:18px}
+h2{margin:0 0 8px;font-size:22px}h3{margin:0 0 8px;font-size:18px}
+.grid{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px}
+@media(max-width:760px){.grid{grid-template-columns:minmax(0,1fr)}}
+.cam{position:relative;aspect-ratio:4/3;background:#0e1b2a;border-radius:12px;overflow:hidden}
+.cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+.cam .msg{position:absolute;left:0;right:0;bottom:0;padding:10px 14px;background:rgba(14,27,42,.75);color:#fff;font-weight:700;font-size:17px}
+label{display:block;font-weight:700;margin:12px 0 4px}
+input,select{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:0 18px;border-radius:10px;border:0;background:var(--pri);color:#fff;font:inherit;font-weight:700;cursor:pointer;white-space:nowrap}
+.btn.ghost{background:#e8f3fe;color:#1767a8}.btn.red{background:#fde8e8;color:var(--ng)}.btn.white{background:#fff;color:var(--ink)}
+.btn.sm{min-height:38px;padding:0 12px;font-size:14px}
+.btn:disabled{opacity:.45;cursor:default}
+.btn:focus-visible,input:focus-visible,select:focus-visible,nav button:focus-visible,.drop:focus-visible{outline:3px solid #9fd0fb;outline-offset:2px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:14px}
+.drop{border:3px dashed #9fd0fb;border-radius:16px;background:#f1f8ff;padding:34px 20px;text-align:center;transition:background .15s}
+.drop.over{background:#dbeefe;border-color:var(--pri)}
+.drop.locked{background:#f1f5f9;border-color:#cbd5e1}
+.drop .big{font-size:clamp(20px,3vw,26px);font-weight:800;margin:6px 0}
+.drop svg{width:64px;height:64px}
+.files{display:grid;gap:8px;margin-top:16px}
+.file{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center;border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+@media(max-width:600px){.file{grid-template-columns:minmax(0,1fr)}.file .acts{justify-content:flex-start}}
+.file b{display:block;overflow-wrap:anywhere}.file small{color:var(--sub)}
+.acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.tag{display:inline-block;font-size:13px;padding:2px 9px;border-radius:99px;background:#e8f3fe;color:#1767a8;font-weight:700;white-space:nowrap}
+.tag.s{background:#fdecec;color:#a61b1b}
+.note{font-size:14px;color:var(--sub)}
+.list{display:grid;gap:10px}
+.item{display:flex;gap:12px;align-items:center;justify-content:space-between;border:1px solid var(--line);border-radius:10px;padding:10px 12px;flex-wrap:wrap}
+.item img{width:72px;height:54px;object-fit:cover;border-radius:6px;transform:scaleX(-1)}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th,td{text-align:left;padding:8px;border-bottom:1px solid var(--line);vertical-align:middle}
+td img{width:48px;height:36px;object-fit:cover;border-radius:6px;transform:scaleX(-1)}
+.ok{color:var(--ok);font-weight:700}.ng{color:var(--ng);font-weight:700}
+.ov{position:fixed;inset:0;background:rgba(10,20,35,.62);display:none;align-items:center;justify-content:center;padding:14px}
+.ov.on{display:flex}
+#ovPv{z-index:15}#ovAlert{z-index:20}#ovAuth{z-index:30}
+.dlg{background:#fff;border-radius:16px;max-width:640px;width:100%;padding:20px;max-height:95vh;overflow:auto}
+.dlg.wide{max-width:960px}
+.steps{display:flex;gap:6px;margin:12px 0}
+.steps span{flex:1;text-align:center;font-size:13px;padding:6px 4px;border-radius:8px;background:#eef2f6;color:var(--sub);font-weight:700}
+.steps span.on{background:var(--pri);color:#fff}.steps span.done{background:#dcfce7;color:var(--ok)}
+.alertbox{text-align:center}
+.alertbox .clock{font-size:clamp(40px,8vw,64px);font-weight:800;color:var(--ng);font-variant-numeric:tabular-nums;line-height:1.1;margin:8px 0}
+.pvwrap{position:relative;margin-top:12px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#fbfdff}
+.pvwrap img{display:block;max-width:100%;margin:0 auto}
+.pvwrap pre{margin:0;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:65vh;overflow:auto}
+.wm{position:absolute;inset:0;pointer-events:none;display:flex;flex-wrap:wrap;align-content:space-around;justify-content:space-around;overflow:hidden;opacity:.11}
+.wm span{transform:rotate(-24deg);font-weight:800;font-size:15px;padding:24px;white-space:nowrap;color:#11263c}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#11263c;color:#fff;padding:12px 18px;border-radius:10px;font-weight:700;z-index:40;display:none;max-width:92vw}
+.hide{display:none!important}
+@media(max-width:600px){.stack thead{display:none}.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}.stack td{border:0;padding:2px 0}}
+@media(prefers-reduced-motion:reduce){.drop{transition:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>顔認証 機密ボックス（デモ）</h1>
+  <p>機密ファイルを入れる箱です。開けるには顔認証が必要で、つないでいる間も定期的に本人確認をします。</p>
+</header>
+<div class="status">
+  <div id="stText"><span class="pill lock">ロック中</span><b>誰も接続していません</b></div>
+  <div class="row" style="margin:0"><span id="countdown"></span><button class="btn white sm" id="stBtn">顔認証して接続</button></div>
+</div>
+<nav>
+  <button data-t="box" class="on">機密ボックス</button>
+  <button data-t="reg">社員の登録</button>
+  <button data-t="log">アクセス記録</button>
+  <button data-t="set">設定</button>
+</nav>
+<main>
+  <div id="loading" class="card">顔認識の部品を読み込み中です…（初回は10〜20秒ほどかかります）</div>
+
+  <section id="t-box">
+    <div class="card">
+      <div id="drop" class="drop locked" tabindex="0">
+        <svg viewBox="0 0 64 64" aria-hidden="true"><rect x="8" y="24" width="48" height="34" rx="6" fill="#2a9df4"/><path d="M20 24v-6a12 12 0 0 1 24 0v6" fill="none" stroke="#11263c" stroke-width="5"/><circle cx="32" cy="40" r="5" fill="#fff"/><rect x="30" y="42" width="4" height="9" rx="2" fill="#fff"/></svg>
+        <div class="big" id="dropBig">ロック中です</div>
+        <div class="note" id="dropSub">顔認証で接続すると、ファイルを入れたり開いたりできます。</div>
+        <div class="row" style="justify-content:center" id="dropCtl">
+          <button class="btn" id="dropLogin">顔認証して接続</button>
+        </div>
+        <div class="row hide" style="justify-content:center" id="dropAdd">
+          <label for="dropLevel" style="margin:0">入れるときの区分</label>
+          <select id="dropLevel" style="width:auto"><option value="1">社外秘</option><option value="2">極秘</option></select>
+          <button class="btn ghost" id="pickBtn">ファイルを選ぶ</button>
+          <input type="file" id="pick" multiple class="hide">
+        </div>
+      </div>
+      <div class="files" id="fileList"></div>
+    </div>
+    <div class="card note">
+      <b style="color:var(--ink)">ルール</b><br>
+      ・「社外秘」は、権限がある社員なら場所を問わず開けます。<br>
+      ・「極秘」は、権限がある社員が<b>いつもの席</b>（登録した背景）にいるときだけ開けます。<br>
+      ・接続中は一定時間ごとに顔認証を求めます。時間内に認証しないと接続が切れます。<br>
+      ・ファイルは暗号化して、このパソコンのブラウザの中に保管します。
+    </div>
+  </section>
+
+  <section id="t-reg" class="hide">
+    <div class="grid">
+      <div class="card">
+        <div class="cam"><video id="regVideo" autoplay muted playsinline></video><div class="msg" id="regMsg">カメラを起動してください</div></div>
+        <div class="row"><button class="btn ghost" id="regCamBtn">カメラを起動</button></div>
+      </div>
+      <div class="card">
+        <h2>社員の顔と席を登録</h2>
+        <p class="note" style="margin:0">いつも仕事をする席に座って撮影してください。顔と一緒に、後ろに写る景色を「いつもの席」として覚えます。</p>
+        <label for="regName">氏名</label><input id="regName" placeholder="例：山田 太郎">
+        <label for="regDept">部署</label><input id="regDept" placeholder="例：経理部">
+        <label for="regClear">開けるファイルの範囲</label>
+        <select id="regClear"><option value="1">社外秘まで</option><option value="2">極秘まで</option></select>
+        <div class="row"><button class="btn" id="regBtn" disabled>顔と席を登録（3回撮影）</button></div>
+        <p class="note">保存されるのは顔写真ではなく、顔の特徴を表す数字の並び（128個）と、背景のごく粗い色の並びです。</p>
+      </div>
+    </div>
+    <div class="card"><h3>登録済みの社員</h3><div class="list" id="empList"></div></div>
+  </section>
+
+  <section id="t-log" class="hide">
+    <div class="card">
+      <div class="row" style="margin-top:0;justify-content:space-between"><h2 style="margin:0">アクセス記録</h2><button class="btn red sm" id="clearLog">記録を消去</button></div>
+      <p class="note">接続・再認証・ファイルの出し入れ・接続解除を、認証時の顔の小さな画像とともに残します。</p>
+      <table class="stack"><thead><tr><th>日時</th><th>顔</th><th>操作</th><th>人</th><th>結果</th></tr></thead><tbody id="logBody"></tbody></table>
+    </div>
+  </section>
+
+  <section id="t-set" class="hide">
+    <div class="card">
+      <h2>設定</h2>
+      <label for="interval">再認証の間隔</label>
+      <select id="interval"><option value="60">1分（デモ用）</option><option value="600">10分</option><option value="1800">30分</option><option value="3600">1時間</option><option value="7200">2時間</option></select>
+      <label for="grace">アラートが出てから接続を切るまでの猶予</label>
+      <select id="grace"><option value="30">30秒</option><option value="60">1分</option><option value="180">3分</option><option value="300">5分</option></select>
+      <label for="thr">顔照合の厳しさ（小さいほど厳しい）：<span id="thrV"></span></label>
+      <input type="range" id="thr" min="0.35" max="0.6" step="0.01">
+      <label for="bgThr">席の背景の一致の厳しさ（大きいほど厳しい）：<span id="bgV"></span></label>
+      <input type="range" id="bgThr" min="0.3" max="0.9" step="0.01">
+      <div class="row"><button class="btn red" id="resetAll">すべて初期化（社員・ファイル・記録）</button></div>
+      <p class="note">※デモのため、設定と社員登録は誰でも変更できます。実運用では管理者だけが操作でき、顔データとファイルはサーバー側で保管・判定します。</p>
+    </div>
+  </section>
+</main>
+
+<!-- 顔認証 -->
+<div class="ov" id="ovAuth"><div class="dlg">
+  <h2 id="authTitle">顔認証</h2>
+  <div class="steps"><span id="s1">① 動作チェック</span><span id="s2">② 本人照合</span><span id="s3">③ 席の確認</span></div>
+  <div class="cam"><video id="authVideo" autoplay muted playsinline></video><div class="msg" id="authMsg">準備中…</div></div>
+  <div class="row"><button class="btn ghost" id="cancelAuth">キャンセル</button></div>
+</div></div>
+
+<!-- 定期アラート -->
+<div class="ov" id="ovAlert"><div class="dlg alertbox">
+  <h2>定期の顔認証の時間です</h2>
+  <p>接続を続けるには、顔認証をしてください。<br>時間内に認証しないと、接続が切れます。</p>
+  <div class="clock" id="alertCount">0:00</div>
+  <div class="row" style="justify-content:center"><button class="btn" id="reauthBtn">顔認証する</button><button class="btn red" id="alertLock">接続を切る</button></div>
+</div></div>
+
+<!-- 閲覧 -->
+<div class="ov" id="ovPv"><div class="dlg wide">
+  <div class="row" style="margin:0;justify-content:space-between"><div><h3 id="pvTitle" style="margin:0;overflow-wrap:anywhere"></h3><div class="note" id="pvWho"></div></div><button class="btn" id="pvClose">閉じる</button></div>
+  <div class="pvwrap"><div id="pvBody"></div><div class="wm" id="pvWm"></div></div>
+</div></div>
+<div id="toast"></div>
+
+<script src="./face-api.js"></script>
+<script>
+{
+const MODEL='./';
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const LV={1:'社外秘',2:'極秘'},CL={1:'社外秘まで',2:'極秘まで'};
+const fmt=ms=>{ms=Math.max(0,ms);const s=Math.ceil(ms/1000),h=Math.floor(s/3600),m=Math.floor(s%3600/60),x=s%60;return (h?h+':'+String(m).padStart(2,'0'):m)+':'+String(x).padStart(2,'0');};
+const kb=n=>n>1e6?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' KB';
+let toastT;function toast(t){const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toastT);toastT=setTimeout(()=>e.style.display='none',3500);}
+
+// ===== 保管（IndexedDB。使えない場合はメモリ） =====
+let idb=null;const mem={kv:new Map(),files:new Map()};
+function idbOpen(){return new Promise((res,rej)=>{const r=indexedDB.open('faceGateBox',1);r.onupgradeneeded=()=>{r.result.createObjectStore('kv');r.result.createObjectStore('files',{keyPath:'id'});};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error);});}
+function tx(store,mode,fn){return new Promise((res,rej)=>{const t=idb.transaction(store,mode);let out;const q=fn(t.objectStore(store));if(q)q.onsuccess=()=>out=q.result;t.oncomplete=()=>res(out);t.onerror=()=>rej(t.error);t.onabort=()=>rej(t.error);});}
+const kvGet=k=>idb?tx('kv','readonly',s=>s.get(k)):Promise.resolve(mem.kv.get(k));
+const kvSet=(k,v)=>idb?tx('kv','readwrite',s=>s.put(v,k)):Promise.resolve(mem.kv.set(k,v));
+const fGet=id=>idb?tx('files','readonly',s=>s.get(id)):Promise.resolve(mem.files.get(id));
+const fPut=r=>idb?tx('files','readwrite',s=>s.put(r)):Promise.resolve(mem.files.set(r.id,r));
+const fDel=id=>idb?tx('files','readwrite',s=>s.delete(id)):Promise.resolve(mem.files.delete(id));
+const fClear=()=>idb?tx('files','readwrite',s=>s.clear()):Promise.resolve(mem.files.clear());
+
+const DEF={emps:[],files:[],logs:[],cfg:{thr:0.5,bgThr:0.55,interval:7200,grace:180}};
+let st=JSON.parse(JSON.stringify(DEF)),key=null,ready=false,stream=null,sess=null,authCtl=null,pvUrl=null;
+const save=()=>kvSet('state',st).catch(()=>{});
+
+// ===== カメラと顔 =====
+async function camOn(video){
+  if(!stream){
+    if(!navigator.mediaDevices?.getUserMedia)throw new Error('このブラウザではカメラが使えません');
+    stream=await navigator.mediaDevices.getUserMedia({video:{width:640,height:480,facingMode:'user'},audio:false});
+  }
+  video.srcObject=stream;await video.play().catch(()=>{});
+  await new Promise(r=>{const w=()=>video.videoWidth?r():setTimeout(w,100);w();});
+}
+function camOff(){if(stream){stream.getTracks().forEach(t=>t.stop());stream=null;}$('regBtn').disabled=true;}
+const opts=()=>new faceapi.TinyFaceDetectorOptions({inputSize:320,scoreThreshold:0.5});
+const detect=v=>faceapi.detectSingleFace(v,opts()).withFaceLandmarks().withFaceDescriptor();
+const countFaces=async v=>(await faceapi.detectAllFaces(v,opts())).length;
+const dist=(a,b)=>faceapi.euclideanDistance(a,b);
+const pct=d=>Math.max(0,Math.round((1-d)*100));
+function best(desc){let m=null,d=9;for(const e of st.emps){const x=dist(desc,e.desc);if(x<d){d=x;m=e;}}return {emp:m,d};}
+function snap(v){const c=document.createElement('canvas');c.width=96;c.height=72;c.getContext('2d').drawImage(v,0,0,96,72);return c.toDataURL('image/jpeg',0.7);}
+const Ln=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+const ear=(p,s)=>(Ln(p[s+1],p[s+5])+Ln(p[s+2],p[s+4]))/(2*Ln(p[s],p[s+3]));
+const eyeOpen=lm=>{const p=lm.positions;return (ear(p,36)+ear(p,42))/2;};
+const yaw=lm=>{const p=lm.positions;return (p[30].x-(p[36].x+p[45].x)/2)/Ln(p[36],p[45]);};
+
+// ===== 席の背景：人物の部分を除いた景色を粗い色の並びにして比べる =====
+const BW=24,BH=18,bc=document.createElement('canvas');bc.width=BW;bc.height=BH;
+const bx=bc.getContext('2d',{willReadFrequently:true});
+function bgSig(v,box){
+  bx.drawImage(v,0,0,BW,BH);const d=bx.getImageData(0,0,BW,BH).data;
+  const vw=v.videoWidth,vh=v.videoHeight;
+  const x0=(box.x-0.8*box.width)/vw*BW,x1=(box.x+1.8*box.width)/vw*BW,y0=(box.y-0.6*box.height)/vh*BH;
+  const g=[],m=[];
+  for(let j=0;j<BH;j++)for(let i=0;i<BW;i++){const k=(j*BW+i)*4;m.push(i+1>x0&&i<x1&&j+1>y0?0:1);g.push(d[k],d[k+1],d[k+2]);}
+  return {g,m};
+}
+function bgScore(a,b){
+  const xs=[],ys=[];
+  for(let c=0;c<a.m.length;c++)if(a.m[c]&&b.m[c])for(let ch=0;ch<3;ch++){xs.push(a.g[c*3+ch]);ys.push(b.g[c*3+ch]);}
+  const n=xs.length;if(n<150)return null;
+  const mx=xs.reduce((s,v)=>s+v,0)/n,my=ys.reduce((s,v)=>s+v,0)/n;
+  let sxy=0,sxx=0,syy=0,mad=0;
+  for(let i=0;i<n;i++){const dx=xs[i]-mx,dy=ys[i]-my;sxy+=dx*dy;sxx+=dx*dx;syy+=dy*dy;mad+=Math.abs(dx-dy);}
+  if(Math.sqrt(sxx/n)<8||Math.sqrt(syy/n)<8)return Math.max(0,1-(mad/n)/40); // 無地の壁など
+  return sxy/Math.sqrt(sxx*syy);
+}
+
+// ===== 顔認証（動作チェック→本人照合→席の確認） =====
+function setStep(n){['s1','s2','s3'].forEach((s,i)=>$(s).className=i+1<n?'done':i+1===n?'on':'');}
+async function authenticate(title,o={}){
+  const ctl=authCtl={alive:true};
+  const v=$('authVideo'),msg=$('authMsg');
+  const end=()=>{ctl.alive=false;if(authCtl===ctl){authCtl=null;$('ovAuth').classList.remove('on');}};
+  const fail=async(t,emp,img)=>{msg.textContent=t;addLog(o.event||'認証',emp,false,t,img);await sleep(2000);end();return null;};
+  $('ovAuth').classList.add('on');$('authTitle').textContent=title;setStep(1);msg.textContent='カメラを準備中…';
+  try{await camOn(v);}catch(e){return fail('カメラを起動できません：'+e.message);}
+  // ① 毎回ランダムな順番の動作指示
+  const pool=['right','left','blink'],seq=[];
+  while(seq.length<3){const c=pool[Math.floor(Math.random()*3)];if(seq[seq.length-1]!==c)seq.push(c);}
+  if(!seq.includes('right')&&!seq.includes('left'))seq[1]=Math.random()<0.5?'right':'left';
+  const word={right:'顔を「右」に向けて、正面に戻す',left:'顔を「左」に向けて、正面に戻す',blink:'ゆっくり「まばたき」を1回'};
+  for(let k=0;k<seq.length;k++){
+    const ch=seq[k];msg.textContent=`指示 ${k+1}/3：${word[ch]}`;
+    let ok=false,closed=false,turned=false,wrong=false;const t0=Date.now();
+    while(ctl.alive&&Date.now()-t0<7000){
+      if(await countFaces(v)>1){msg.textContent='複数の人が映っています。1人で認証してください';await sleep(300);continue;}
+      const r=await faceapi.detectSingleFace(v,opts()).withFaceLandmarks();
+      if(!r){await sleep(80);continue;}
+      if(ch==='blink'){const e=eyeOpen(r.landmarks);if(e<0.2)closed=true;else if(closed&&e>0.25){ok=true;break;}}
+      else{ // 本人から見て右を向くと、カメラ画像の中では鼻が左へ動く
+        const y=yaw(r.landmarks),want=ch==='right'?-1:1;
+        if(y*want>0.28)turned=true;
+        if(y*-want>0.28){wrong=true;break;}
+        if(turned&&Math.abs(y)<0.1){ok=true;break;}
+      }
+    }
+    if(!ctl.alive)return null;
+    if(!ok)return fail(wrong?'指示と逆の方向でした。もう一度お試しください':'指示どおりの動きを確認できませんでした',null,snap(v));
+    msg.textContent='OK';await sleep(350);
+  }
+  // ② 本人照合
+  setStep(2);msg.textContent='正面を向いてください。照合中…';
+  let r=null;for(let t=0;t<20&&!r&&ctl.alive;t++){r=await detect(v);if(!r)await sleep(150);}
+  if(!ctl.alive)return null;
+  const img=snap(v);
+  if(!r)return fail('顔を認識できませんでした',null,img);
+  const {emp,d}=best(r.descriptor);
+  if(!emp||d>st.cfg.thr)return fail('登録された社員と一致しません',null,img);
+  if(o.expect&&emp.id!==o.expect)return fail(`接続中の人とは別の人（${emp.name}）です`,emp,img);
+  // ③ 席の確認
+  setStep(3);msg.textContent='席の背景を確認中…';await sleep(300);
+  const sc=emp.bg?bgScore(emp.bg,bgSig(v,r.detection.box)):null;
+  const bgOk=sc!==null&&sc>=st.cfg.bgThr;
+  msg.textContent=`${emp.name} さんを確認しました。`+(bgOk?'いつもの席です':(sc===null?'背景が見えないため席は未確認です':'いつもの席ではありません'));
+  await sleep(1500);end();
+  return {emp,d,bgOk,sc,img};
+}
+$('cancelAuth').onclick=()=>{if(authCtl){authCtl.alive=false;authCtl=null;}$('ovAuth').classList.remove('on');camOff();if(sess&&sess.graceEnd)$('ovAlert').classList.add('on');};
+
+// ===== 接続（セッション） =====
+const where=s=>s.bgOk?'いつもの席':'席以外（極秘は開けません）';
+async function login(){
+  if(!ready)return toast('顔認識の部品を読み込み中です');
+  if(sess)return lock('自分で接続を切りました',true);
+  if(!st.emps.length){toast('先に「社員の登録」で顔を登録してください');showTab('reg');return;}
+  try{if('Notification' in window&&Notification.permission==='default')Notification.requestPermission();}catch(e){}
+  const r=await authenticate('機密ボックスに接続',{event:'接続'});camOff();
+  if(!r)return;
+  sess={emp:r.emp,bgOk:r.bgOk,next:Date.now()+st.cfg.interval*1000,graceEnd:0};
+  addLog('接続',r.emp,true,`本人確認OK（一致度${pct(r.d)}）・${where(r)}`+(r.sc!==null?`（背景${Math.round(r.sc*100)}）`:''),r.img);
+  render();
+}
+function lock(reason,ok){
+  if(!sess)return;
+  addLog('接続解除',sess.emp,!!ok,reason);
+  sess=null;closePv();$('ovAlert').classList.remove('on');
+  if(authCtl){authCtl.alive=false;authCtl=null;$('ovAuth').classList.remove('on');}
+  camOff();document.title='顔認証 機密ボックス';render();toast(reason);
+}
+$('stBtn').onclick=login;$('dropLogin').onclick=login;
+$('alertLock').onclick=()=>lock('アラート画面から接続を切りました',true);
+$('reauthBtn').onclick=async()=>{
+  $('ovAlert').classList.add('hide');
+  const r=await authenticate('定期の顔認証',{event:'再認証',expect:sess&&sess.emp.id});
+  $('ovAlert').classList.remove('hide');camOff();
+  if(!sess)return;
+  if(r){sess.bgOk=r.bgOk;sess.next=Date.now()+st.cfg.interval*1000;sess.graceEnd=0;$('ovAlert').classList.remove('on');document.title='顔認証 機密ボックス';
+    addLog('再認証',r.emp,true,`本人確認OK（一致度${pct(r.d)}）・${where(r)}`,r.img);render();}
+};
+function beep(){try{const ac=new (window.AudioContext||window.webkitAudioContext)(),o=ac.createOscillator(),g=ac.createGain();o.connect(g);g.connect(ac.destination);o.frequency.value=880;g.gain.value=.12;o.start();setTimeout(()=>{o.stop();ac.close();},450);}catch(e){}}
+setInterval(()=>{
+  if(!sess){$('countdown').textContent='';return;}
+  const now=Date.now();
+  if(!sess.graceEnd&&now>=sess.next){
+    sess.graceEnd=now+st.cfg.grace*1000;closePv();$('ovAlert').classList.add('on');beep();document.title='【顔認証が必要です】機密ボックス';
+    try{if(Notification.permission==='granted')new Notification('機密ボックス',{body:'定期の顔認証の時間です。時間内に認証しないと接続が切れます。'});}catch(e){}
+  }
+  if(sess.graceEnd){
+    const left=sess.graceEnd-now;$('alertCount').textContent=fmt(left);$('countdown').textContent='認証待ち '+fmt(left);
+    if(left<=0)lock('時間内に顔認証がなかったため、接続を解除しました',false);
+  }else $('countdown').textContent='次の顔認証まで '+fmt(sess.next-now);
+},1000);
+
+// ===== ファイル =====
+async function addFiles(list){
+  if(!sess){toast('ファイルを入れるには、先に顔認証で接続してください');return;}
+  if(sess.graceEnd)return toast('先に定期の顔認証をしてください');
+  const lv=+$('dropLevel').value;
+  if(lv>sess.emp.clear)return toast('あなたの権限では「極秘」のファイルは入れられません');
+  if(lv===2&&!sess.bgOk)return toast('「極秘」はいつもの席からだけ入れられます');
+  let n=0;
+  for(const f of list){
+    if(f.size>50e6){toast(`${f.name} は大きすぎます（50MBまで）`);continue;}
+    const buf=await f.arrayBuffer(),id='f'+Date.now()+Math.random().toString(36).slice(2,7);
+    let rec={id,data:buf,enc:false};
+    if(key){const iv=crypto.getRandomValues(new Uint8Array(12));rec={id,iv,enc:true,data:await crypto.subtle.encrypt({name:'AES-GCM',iv},key,buf)};}
+    await fPut(rec);
+    st.files.unshift({id,name:f.name,type:f.type,size:f.size,level:lv,by:sess.emp.name,at:Date.now()});
+    addLog('追加',sess.emp,true,`${f.name}（${LV[lv]}）`);n++;
+  }
+  save();render();if(n)toast(`${n}件のファイルを入れました`);
+}
+async function readFile(m){const r=await fGet(m.id);if(!r)throw new Error('ファイルが見つかりません');return r.enc?crypto.subtle.decrypt({name:'AES-GCM',iv:r.iv},key,r.data):r.data;}
+function why(m){if(!sess)return 'ロック中です';if(sess.graceEnd)return '先に定期の顔認証をしてください';if(m.level>sess.emp.clear)return '閲覧権限がありません';if(m.level===2&&!sess.bgOk)return 'いつもの席以外からは「極秘」を開けません';return '';}
+async function fileAct(act,id){
+  const m=st.files.find(f=>f.id===id);if(!m)return;
+  const w=why(m);if(w){if(sess)addLog(act==='open'?'閲覧':act==='save'?'取り出し':'削除',sess.emp,false,`${m.name}：${w}`);toast(w);return;}
+  if(act==='del'){await fDel(id);st.files=st.files.filter(f=>f.id!==id);addLog('削除',sess.emp,true,m.name);save();render();return;}
+  let buf;try{buf=await readFile(m);}catch(e){return toast('読み出しに失敗しました：'+e.message);}
+  const blob=new Blob([buf],{type:m.type||'application/octet-stream'});
+  if(act==='save'){
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=m.name;document.body.append(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(a.href),5000);addLog('取り出し',sess.emp,true,m.name);return;
+  }
+  closePv();pvUrl=URL.createObjectURL(blob);
+  const box=$('pvBody');box.innerHTML='';
+  if(/^image\//.test(m.type)){const i=new Image();i.src=pvUrl;i.alt=m.name;box.append(i);}
+  else if(m.type==='application/pdf'){const f=document.createElement('iframe');f.src=pvUrl;f.title=m.name;f.style.cssText='display:block;width:100%;height:70vh;border:0';box.append(f);}
+  else if(/^text\/|json|xml|csv/.test(m.type)||/\.(txt|csv|md|json|log|tsv)$/i.test(m.name)){const p=document.createElement('pre');p.textContent=new TextDecoder().decode(buf).slice(0,300000);box.append(p);}
+  else box.innerHTML='<p class="note" style="padding:16px">この形式は画面では表示できません。「取り出す」で保存して開いてください。</p>';
+  const stamp=`${sess.emp.name}　${new Date().toLocaleString('ja-JP')}`;
+  $('pvWm').innerHTML=Array.from({length:24},()=>`<span>${esc(stamp)}</span>`).join('');
+  $('pvTitle').textContent=m.name;$('pvWho').textContent=`閲覧中：${sess.emp.name}（画面には閲覧者名の透かしが入ります）`;
+  $('ovPv').classList.add('on');addLog('閲覧',sess.emp,true,m.name);
+}
+function closePv(){$('ovPv').classList.remove('on');$('pvBody').innerHTML='';if(pvUrl){URL.revokeObjectURL(pvUrl);pvUrl=null;}}
+$('pvClose').onclick=closePv;
+const drop=$('drop');
+['dragenter','dragover'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(e=>drop.addEventListener(e,ev=>{ev.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',ev=>addFiles([...ev.dataTransfer.files]));
+window.addEventListener('dragover',e=>e.preventDefault());window.addEventListener('drop',e=>e.preventDefault());
+$('pickBtn').onclick=()=>$('pick').click();
+$('pick').onchange=e=>{addFiles([...e.target.files]);e.target.value='';};
+
+// ===== 社員登録 =====
+$('regCamBtn').onclick=async()=>{
+  try{await camOn($('regVideo'));$('regMsg').textContent='いつもの席で、正面を向いてください';$('regBtn').disabled=!ready;}
+  catch(e){$('regMsg').textContent='カメラを起動できません：'+e.message;}
+};
+$('regBtn').onclick=async()=>{
+  const name=$('regName').value.trim(),dept=$('regDept').value.trim(),clear=+$('regClear').value,v=$('regVideo'),msg=$('regMsg');
+  if(!name){msg.textContent='氏名を入力してください';return;}
+  $('regBtn').disabled=true;const ds=[],bgs=[];
+  for(let i=1;i<=3;i++){
+    msg.textContent=`撮影 ${i}/3 … 正面を向いたまま`;
+    let r=null;for(let t=0;t<20&&!r;t++){if(await countFaces(v)===1)r=await detect(v);if(!r)await sleep(150);}
+    if(!r){msg.textContent='顔を1人分だけ認識できませんでした。もう一度お試しください';$('regBtn').disabled=false;return;}
+    ds.push(r.descriptor);bgs.push(bgSig(v,r.detection.box));await sleep(600);
+  }
+  const avg=new Float32Array(128);ds.forEach(d=>d.forEach((x,i)=>avg[i]+=x/3));
+  const bg={g:bgs[0].g.map((_,i)=>Math.round((bgs[0].g[i]+bgs[1].g[i]+bgs[2].g[i])/3)),m:bgs[0].m.map((_,i)=>bgs[0].m[i]&bgs[1].m[i]&bgs[2].m[i])};
+  const dup=best(avg);
+  if(dup.emp&&dup.d<0.4){msg.textContent=`この顔は「${dup.emp.name}」さんとして登録済みのようです`;$('regBtn').disabled=false;return;}
+  st.emps.push({id:'e'+Date.now(),name,dept,clear,desc:Array.from(avg),bg,photo:snap(v),at:Date.now()});
+  save();msg.textContent=`${name} さんを登録しました`;$('regName').value='';$('regDept').value='';$('regBtn').disabled=false;render();
+};
+
+// ===== 記録 =====
+function addLog(ev,emp,ok,detail,img){st.logs.unshift({at:Date.now(),ev,who:emp?emp.name:'（未登録の顔）',ok,detail:detail||'',img:img||''});st.logs=st.logs.slice(0,300);save();renderLog();}
+$('clearLog').onclick=()=>{st.logs=[];save();renderLog();};
+
+// ===== 設定 =====
+$('interval').onchange=e=>{st.cfg.interval=+e.target.value;if(sess&&!sess.graceEnd)sess.next=Date.now()+st.cfg.interval*1000;save();};
+$('grace').onchange=e=>{st.cfg.grace=+e.target.value;save();};
+$('thr').oninput=e=>{st.cfg.thr=+e.target.value;$('thrV').textContent=st.cfg.thr.toFixed(2);save();};
+$('bgThr').oninput=e=>{st.cfg.bgThr=+e.target.value;$('bgV').textContent=st.cfg.bgThr.toFixed(2);save();};
+$('resetAll').onclick=async()=>{lock('初期化のため接続を解除しました',true);st=JSON.parse(JSON.stringify(DEF));await fClear().catch(()=>{});save();render();toast('初期化しました');};
+
+// ===== 画面 =====
+function showTab(t){document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t===t));['box','reg','log','set'].forEach(x=>$('t-'+x).classList.toggle('hide',x!==t));if(t!=='reg'&&!authCtl&&stream)camOff();render();}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.t));
+function renderLog(){
+  $('logBody').innerHTML=st.logs.map(l=>`<tr><td>${esc(new Date(l.at).toLocaleString('ja-JP'))}</td><td>${l.img?`<img src="${esc(l.img)}" alt="">`:''}</td><td>${esc(l.ev)}</td><td>${esc(l.who)}</td><td class="${l.ok?'ok':'ng'}">${l.ok?'成功':'失敗'}：<span style="color:var(--ink);font-weight:400">${esc(l.detail)}</span></td></tr>`).join('')||'<tr><td colspan="5" class="note">まだ記録がありません。</td></tr>';
+}
+function render(){
+  $('stText').innerHTML=sess?`<span class="pill on">接続中</span><b>${esc(sess.emp.name)}</b> <span style="opacity:.85">（${CL[sess.emp.clear]}・${esc(where(sess))}）</span>`:'<span class="pill lock">ロック中</span><b>誰も接続していません</b>';
+  $('stBtn').textContent=sess?'接続を切る':'顔認証して接続';
+  drop.classList.toggle('locked',!sess);
+  $('dropBig').textContent=sess?'ここにファイルをドラッグ＆ドロップ':'ロック中です';
+  $('dropSub').textContent=sess?'入れたファイルは暗号化して保管されます。':'顔認証で接続すると、ファイルを入れたり開いたりできます。';
+  $('dropCtl').classList.toggle('hide',!!sess);$('dropAdd').classList.toggle('hide',!sess);
+  $('fileList').innerHTML=!sess?(st.files.length?`<p class="note" style="text-align:center">${st.files.length}件のファイルが保管されています（ロック中は名前も表示しません）</p>`:''):
+    (st.files.map(f=>{const w=why(f);return `<div class="file"><span class="tag ${f.level===2?'s':''}">${LV[f.level]}</span><div><b>${esc(f.name)}</b><small>${kb(f.size)}・${esc(f.by)}・${esc(new Date(f.at).toLocaleString('ja-JP'))}${w?`<br><span class="ng">${esc(w)}</span>`:''}</small></div><div class="acts"><button class="btn sm" data-a="open" data-id="${esc(f.id)}" ${w?'disabled':''}>開く</button><button class="btn ghost sm" data-a="save" data-id="${esc(f.id)}" ${w?'disabled':''}>取り出す</button><button class="btn red sm" data-a="del" data-id="${esc(f.id)}" ${w?'disabled':''}>削除</button></div></div>`;}).join('')||'<p class="note" style="text-align:center">まだファイルがありません。</p>');
+  document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>fileAct(b.dataset.a,b.dataset.id));
+  $('empList').innerHTML=st.emps.map(e=>`<div class="item"><div style="display:flex;gap:12px;align-items:center"><img src="${esc(e.photo)}" alt=""><div><b>${esc(e.name)}</b><div class="note">${esc(e.dept||'部署未設定')}・席の背景 登録済み</div></div></div><div class="row" style="margin:0"><select data-cl="${esc(e.id)}" style="width:auto">${[1,2].map(c=>`<option value="${c}" ${e.clear===c?'selected':''}>${CL[c]}</option>`).join('')}</select><button class="btn red sm" data-del="${esc(e.id)}">削除</button></div></div>`).join('')||'<p class="note">まだ登録がありません。</p>';
+  document.querySelectorAll('[data-cl]').forEach(s=>s.onchange=()=>{const e=st.emps.find(x=>x.id===s.dataset.cl);e.clear=+s.value;save();});
+  document.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{const id=b.dataset.del;if(sess&&sess.emp.id===id)lock('登録が削除されたため接続を解除しました',true);st.emps=st.emps.filter(e=>e.id!==id);save();render();});
+  $('interval').value=st.cfg.interval;$('grace').value=st.cfg.grace;
+  $('thr').value=st.cfg.thr;$('thrV').textContent=st.cfg.thr.toFixed(2);
+  $('bgThr').value=st.cfg.bgThr;$('bgV').textContent=st.cfg.bgThr.toFixed(2);
+  renderLog();
+}
+
+// ===== 起動 =====
+(async()=>{
+  try{idb=await idbOpen();}catch(e){idb=null;}
+  try{const s=await kvGet('state');if(s)st=Object.assign(JSON.parse(JSON.stringify(DEF)),s,{cfg:Object.assign({},DEF.cfg,s.cfg)});}catch(e){}
+  try{if(window.crypto?.subtle){key=await kvGet('key');if(!key){key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},false,['encrypt','decrypt']);await kvSet('key',key);}}}catch(e){key=null;}
+  render();
+  if(!idb)toast('このブラウザでは保管場所が使えないため、閉じるとデータが消えます');
+  try{
+    if(typeof faceapi==='undefined')throw new Error('部品を読み込めませんでした（face-api.js が index.html と同じ場所にあるか確認してください）');
+    await faceapi.tf.setBackend('webgl').catch(()=>{});await faceapi.tf.ready();
+    await Promise.all([faceapi.nets.tinyFaceDetector.loadFromUri(MODEL),faceapi.nets.faceLandmark68Net.loadFromUri(MODEL),faceapi.nets.faceRecognitionNet.loadFromUri(MODEL)]);
+    ready=true;$('loading').classList.add('hide');$('regBtn').disabled=!stream;
+  }catch(e){$('loading').textContent='読み込みエラー：'+e.message;}
+})();
+}
+</script>
+</body>
+</html>
